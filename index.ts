@@ -153,7 +153,7 @@ function getSyntax(editorLanguage: string, tag?: MatchedTag | null) {
 
   // HTML tag and attribute names are case-insensitive, unlike JSX names.
   const normalize = (name: string) =>
-    syntax === 'html' ? name.toLowerCase() : name
+    editorLanguage === 'html' ? name.toLowerCase() : name
   if (normalize(tag.name) !== 'style') return syntax
 
   const lang = tag.attributes.find(
