@@ -151,11 +151,14 @@ function getSyntax(editorLanguage: string, tag?: MatchedTag | null) {
 
   if (!tag) return syntax
 
-  // HTML tag names are case-insensitive, but <Style> can be a JSX component.
-  const name = syntax === 'html' ? tag.name.toLowerCase() : tag.name
-  if (name !== 'style') return syntax
+  // HTML tag and attribute names are case-insensitive, unlike JSX names.
+  const normalize = (name: string) =>
+    syntax === 'html' ? name.toLowerCase() : name
+  if (normalize(tag.name) !== 'style') return syntax
 
-  const lang = tag.attributes.find((attr) => attr.name === 'lang')?.value
+  const lang = tag.attributes.find(
+    (attr) => normalize(attr.name) === 'lang',
+  )?.value
   const mode = lang && getEmmetMode(lang.replace(/^['"]|['"]$/g, ''))
   return mode && isStyleSheet(mode) ? mode : 'css'
 }
