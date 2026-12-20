@@ -6,6 +6,7 @@ import {
   doComplete,
   expandAbbreviation,
   getEmmetMode,
+  getSyntaxType,
   updateExtensionsPath,
   type FileService,
   type VSCodeEmmetConfig,
@@ -203,15 +204,11 @@ connection.onRequest(
   }) => {
     if (isLanguageExcluded(params.language)) return
 
-    const emmetLanguage = getEmmetMode(params.language) ?? 'html'
-
-    const syntax = globalConfig.includeLanguages?.[params.language]
-      ? (getEmmetMode(globalConfig.includeLanguages[params.language]) ??
-        emmetLanguage)
-      : emmetLanguage
+    const syntax = params.options?.syntax ?? getSyntax(params.language, null)
 
     return expandAbbreviation(params.abbreviation, {
       syntax,
+      type: getSyntaxType(syntax),
       ...params.options,
     })
   },
