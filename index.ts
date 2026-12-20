@@ -6,6 +6,8 @@ import {
   doComplete,
   expandAbbreviation,
   getEmmetMode,
+  getSyntaxType,
+  isStyleSheet,
   updateExtensionsPath,
   type FileService,
   type VSCodeEmmetConfig,
@@ -30,6 +32,7 @@ interface GlobalConfig extends VSCodeEmmetConfig {
 }
 
 let globalConfig: GlobalConfig = {}
+let loadingExtensions: Promise<void> | undefined
 
 /**
  * @see {@link https://github.com/microsoft/vscode-emmet-helper/blob/ea184b3b7d6d7ffbc1721b5ce986c8477d420127/src/test/emmetHelper.test.ts#L40-L79}
@@ -87,7 +90,13 @@ connection.onInitialize((params) => {
         : path.resolve(extensionPath),
     )
 
-    updateExtensionsPath(absolutePaths, fileService)
+    loadingExtensions = updateExtensionsPath(absolutePaths, fileService)
+      .catch((error) => {
+        connection.console.error(`Failed to load Emmet extensions: ${error}`)
+      })
+      .finally(() => {
+        loadingExtensions = undefined
+      })
   }
 
   return {
@@ -135,38 +144,41 @@ function isInsideTag(matchedTag: MatchedTag | null, offset: number): boolean {
   return matchedTag.close ? inRange(offset, matchedTag.close) : false
 }
 
-function isInsideStyleTag(matchedTag: MatchedTag | null): boolean {
-  return matchedTag?.name === 'style'
-}
+function getSyntax(editorLanguage: string, tag?: MatchedTag | null) {
+  const mapped = globalConfig.includeLanguages?.[editorLanguage]
+  const syntax =
+    (mapped && getEmmetMode(mapped)) || getEmmetMode(editorLanguage) || 'html'
 
-function getSyntax(editorLanguage: string, matchedTag: MatchedTag | null) {
-  const emmetLanguage = isInsideStyleTag(matchedTag)
-    ? 'css'
-    : (getEmmetMode(editorLanguage) ?? 'html')
+  if (!tag) return syntax
 
-  // If user has configured a mapping for the current language, use that.
-  // Eg. { "elixir": "html" }
-  if (globalConfig.includeLanguages?.[editorLanguage]) {
-    // Fallback to the default language since to protect us against the user
-    // mapping to an invalid language
-    return (
-      getEmmetMode(globalConfig.includeLanguages[editorLanguage]) ??
-      emmetLanguage
-    )
-  }
+  // HTML tag and attribute names are case-insensitive, unlike JSX names.
+  const isHtml = ['html', 'htmlangular', 'htmldjango'].includes(editorLanguage)
+  const normalize = (name: string) => (isHtml ? name.toLowerCase() : name)
+  if (normalize(tag.name) !== 'style') return syntax
 
-  return emmetLanguage
+  const lang = tag.attributes.find(
+    (attr) => normalize(attr.name) === 'lang',
+  )?.value
+  const mode = lang && getEmmetMode(lang.replace(/^['"]|['"]$/g, ''))
+  return mode && isStyleSheet(mode) ? mode : 'css'
 }
 
 function isLanguageExcluded(editorLanguage: string) {
   return globalConfig.excludeLanguages?.includes(editorLanguage) ?? false
 }
 
-connection.onCompletion((textDocumentPosition) => {
+connection.onCompletion(async (textDocumentPosition, token) => {
   const document = documents.get(textDocumentPosition.textDocument.uri)
 
   if (!document) return
   if (isLanguageExcluded(document.languageId)) return
+
+  if (loadingExtensions) {
+    const version = document.version
+    await loadingExtensions
+    if (token.isCancellationRequested || document.version !== version) return
+    if (documents.get(document.uri) !== document) return
+  }
 
   const position = textDocumentPosition.position
   const text = document.getText()
@@ -189,15 +201,11 @@ connection.onRequest(
   }) => {
     if (isLanguageExcluded(params.language)) return
 
-    const emmetLanguage = getEmmetMode(params.language) ?? 'html'
-
-    const syntax = globalConfig.includeLanguages?.[params.language]
-      ? (getEmmetMode(globalConfig.includeLanguages[params.language]) ??
-        emmetLanguage)
-      : emmetLanguage
+    const syntax = params.options?.syntax ?? getSyntax(params.language)
 
     return expandAbbreviation(params.abbreviation, {
       syntax,
+      type: getSyntaxType(syntax),
       ...params.options,
     })
   },
