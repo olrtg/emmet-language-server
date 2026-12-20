@@ -7,6 +7,7 @@ import {
   expandAbbreviation,
   getEmmetMode,
   getSyntaxType,
+  isStyleSheet,
   updateExtensionsPath,
   type FileService,
   type VSCodeEmmetConfig,
@@ -143,14 +144,20 @@ function isInsideTag(matchedTag: MatchedTag | null, offset: number): boolean {
   return matchedTag.close ? inRange(offset, matchedTag.close) : false
 }
 
-function getSyntax(editorLanguage: string, tagName?: string) {
+function getSyntax(editorLanguage: string, tag?: MatchedTag | null) {
   const mapped = globalConfig.includeLanguages?.[editorLanguage]
   const syntax =
     (mapped && getEmmetMode(mapped)) || getEmmetMode(editorLanguage) || 'html'
 
+  if (!tag) return syntax
+
   // HTML tag names are case-insensitive, but <Style> can be a JSX component.
-  const name = syntax === 'html' ? tagName?.toLowerCase() : tagName
-  return name === 'style' ? 'css' : syntax
+  const name = syntax === 'html' ? tag.name.toLowerCase() : tag.name
+  if (name !== 'style') return syntax
+
+  const lang = tag.attributes.find((attr) => attr.name === 'lang')?.value
+  const mode = lang && getEmmetMode(lang.replace(/^['"]|['"]$/g, ''))
+  return mode && isStyleSheet(mode) ? mode : 'css'
 }
 
 function isLanguageExcluded(editorLanguage: string) {
@@ -177,7 +184,7 @@ connection.onCompletion(async (textDocumentPosition, token) => {
 
   if (isInsideTag(matchedTag, offset)) return
 
-  const syntax = getSyntax(document.languageId, matchedTag?.name)
+  const syntax = getSyntax(document.languageId, matchedTag)
 
   return doComplete(document, position, syntax, globalConfig)
 })
