@@ -143,27 +143,14 @@ function isInsideTag(matchedTag: MatchedTag | null, offset: number): boolean {
   return matchedTag.close ? inRange(offset, matchedTag.close) : false
 }
 
-function isInsideStyleTag(matchedTag: MatchedTag | null): boolean {
-  return matchedTag?.name === 'style'
-}
+function getSyntax(editorLanguage: string, tagName?: string) {
+  const mapped = globalConfig.includeLanguages?.[editorLanguage]
+  const syntax =
+    (mapped && getEmmetMode(mapped)) || getEmmetMode(editorLanguage) || 'html'
 
-function getSyntax(editorLanguage: string, matchedTag: MatchedTag | null) {
-  const emmetLanguage = isInsideStyleTag(matchedTag)
-    ? 'css'
-    : (getEmmetMode(editorLanguage) ?? 'html')
-
-  // If user has configured a mapping for the current language, use that.
-  // Eg. { "elixir": "html" }
-  if (globalConfig.includeLanguages?.[editorLanguage]) {
-    // Fallback to the default language since to protect us against the user
-    // mapping to an invalid language
-    return (
-      getEmmetMode(globalConfig.includeLanguages[editorLanguage]) ??
-      emmetLanguage
-    )
-  }
-
-  return emmetLanguage
+  // HTML tag names are case-insensitive, but <Style> can be a JSX component.
+  const name = syntax === 'html' ? tagName?.toLowerCase() : tagName
+  return name === 'style' ? 'css' : syntax
 }
 
 function isLanguageExcluded(editorLanguage: string) {
@@ -190,7 +177,7 @@ connection.onCompletion(async (textDocumentPosition, token) => {
 
   if (isInsideTag(matchedTag, offset)) return
 
-  const syntax = getSyntax(document.languageId, matchedTag)
+  const syntax = getSyntax(document.languageId, matchedTag?.name)
 
   return doComplete(document, position, syntax, globalConfig)
 })
@@ -204,7 +191,7 @@ connection.onRequest(
   }) => {
     if (isLanguageExcluded(params.language)) return
 
-    const syntax = params.options?.syntax ?? getSyntax(params.language, null)
+    const syntax = params.options?.syntax ?? getSyntax(params.language)
 
     return expandAbbreviation(params.abbreviation, {
       syntax,
